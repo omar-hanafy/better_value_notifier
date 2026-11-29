@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart';
 
 /// create a [ValueNotifier] of type [DateTime], which reacts just like normal [DateTime],
 /// but with notifier capabilities.
@@ -44,7 +44,7 @@ class DateTimeNotifier extends ValueNotifier<DateTime> implements DateTime {
   /// updates the current [ValueNotifier]s [DateTime] to Now and return it.
   DateTime updateToNow() => value = DateTime.now();
 
-  /// Returns true if [this] occurs before [other].
+  /// Returns true if [value] occurs before [other].
   ///
   /// The comparison is independent
   /// of whether the time is in UTC or in the local time zone.
@@ -65,7 +65,7 @@ class DateTimeNotifier extends ValueNotifier<DateTime> implements DateTime {
   @override
   bool isBefore(DateTime other) => value.isBefore(other);
 
-  /// Returns true if [this] occurs after [other].
+  /// Returns true if [value] occurs after [other].
   ///
   /// The comparison is independent
   /// of whether the time is in UTC or in the local time zone.
@@ -86,7 +86,7 @@ class DateTimeNotifier extends ValueNotifier<DateTime> implements DateTime {
   @override
   bool isAfter(DateTime other) => value.isAfter(other);
 
-  /// Returns true if [this] occurs at the same moment as [other].
+  /// Returns true if [value] occurs at the same moment as [other].
   ///
   /// The comparison is independent of whether the time is in UTC or in the local
   /// time zone.
@@ -130,7 +130,7 @@ class DateTimeNotifier extends ValueNotifier<DateTime> implements DateTime {
 
   /// Returns this DateTime value in the local time zone.
   ///
-  /// Returns [this] if it is already in the local time zone.
+  /// Returns [value] if it is already in the local time zone.
   /// Otherwise this method is equivalent to:
   ///
   /// ```dart template:expression
@@ -142,7 +142,7 @@ class DateTimeNotifier extends ValueNotifier<DateTime> implements DateTime {
 
   /// Returns this DateTime value in the UTC time zone.
   ///
-  /// Returns [this] if it is already in UTC.
+  /// Returns [value] if it is already in UTC.
   /// Otherwise this method is equivalent to:
   ///
   /// ```dart template:expression
@@ -170,7 +170,7 @@ class DateTimeNotifier extends ValueNotifier<DateTime> implements DateTime {
   /// * `uuu` are microseconds in the range 001 to 999. If [microsecond] equals
   ///   0, then this part is omitted.
   ///
-  /// The resulting string can be parsed back using [parse].
+  /// The resulting string can be parsed back using [DateTime.parse].
   /// ```dart
   /// final moonLanding = DateTime.utc(1969, 7, 20, 20, 18, 04).notifier;
   /// final isoDate = moonLanding.toIso8601String();
@@ -179,7 +179,7 @@ class DateTimeNotifier extends ValueNotifier<DateTime> implements DateTime {
   @override
   String toIso8601String() => value.toIso8601String();
 
-  /// Returns a new [DateTime] instance with [duration] added to [this].
+  /// Returns a new [DateTime] instance with [duration] added to [value].
   ///
   /// ```dart
   /// final today = DateTime.now().notifier;
@@ -195,7 +195,7 @@ class DateTimeNotifier extends ValueNotifier<DateTime> implements DateTime {
   @override
   DateTime add(Duration duration) => value.add(duration);
 
-  /// Returns a new [DateTime] instance with [duration] subtracted from [this].
+  /// Returns a new [DateTime] instance with [duration] subtracted from [value].
   ///
   /// ```dart
   /// final today = DateTime.now().notifier;
@@ -212,9 +212,9 @@ class DateTimeNotifier extends ValueNotifier<DateTime> implements DateTime {
   DateTime subtract(Duration duration) => value.subtract(duration);
 
   /// Returns a [Duration] with the difference when subtracting [other] from
-  /// [this].
+  /// [value].
   ///
-  /// The returned [Duration] will be negative if [other] occurs after [this].
+  /// The returned [Duration] will be negative if [other] occurs after [value].
   ///
   /// ```dart
   /// final berlinWallFell = DateTime.utc(1989, DateTime.november, 9).notifier;
@@ -383,7 +383,7 @@ class DateTimeNotifier extends ValueNotifier<DateTime> implements DateTime {
   @override
   int get microsecond => value.microsecond;
 
-  /// The day of the week [monday]..[sunday].
+  /// The day of the week from [DateTime.monday] through [DateTime.sunday].
   ///
   /// In accordance with ISO 8601
   /// a week starts with Monday, which has the value 1.

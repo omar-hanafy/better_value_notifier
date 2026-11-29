@@ -1,29 +1,17 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
 
-/// [ListenablesBuilder]
+/// A widget that rebuilds when any of its [listenables] notifies.
 ///
-/// A widget that rebuilds itself when any of the provided [Listenable] objects notify their listeners.
-/// This allows for responsive and dynamic UI updates based on changes in multiple [Listenable] sources.
+/// [buildWhen] and [threshold] apply to rebuilds requested by the sources.
+/// The parent can also rebuild this widget.
 ///
-/// The `ListenablesBuilder` widget is designed to listen to a collection of [Listenable] objects,
-/// such as [ValueNotifier], [ChangeNotifier], or custom [Listenable] instances. When any of the
-/// specified `listenables` notify their listeners of changes, the widget will trigger a rebuild,
-/// ensuring that the UI reflects the latest state.
-///
-/// This widget offers flexibility in its configuration:
-/// - You can provide a list of [Listenable] objects to listen to.
-/// - You can define a custom `builder` function to specify the UI.
-/// - You can optionally provide a `buildWhen` callback to control when the widget should rebuild,
-///   optimizing performance by preventing unnecessary rebuilds.
-/// - You can also specify a `threshold` duration to limit the frequency of rebuilds during rapid
-///   state changes, helping to avoid performance issues and UI flickering.
-/// **Example:**
 /// ```dart
 /// ListenablesBuilder(
-///   listenables: [myValueNotifier1, myChangeNotifier],
-///   builder: (context) => Text('Value 1: ${myValueNotifier1.value}, Value 2: ${myChangeNotifier.someProperty}'),
+///   listenables: [firstName, lastName],
+///   builder: (_) => Text('${firstName.value} ${lastName.value}'),
 /// );
 /// ```
 class ListenablesBuilder extends StatefulWidget {
@@ -36,22 +24,23 @@ class ListenablesBuilder extends StatefulWidget {
     super.key,
   });
 
-  /// A list of [Listenable] objects that this widget listens to.
-  /// The widget will rebuild when any of the `listenables` notify their listeners.
+  /// The sources observed by this widget. Each non-null instance is observed
+  /// once, including when the same source appears more than once.
   final List<Listenable?> listenables;
 
-  /// A function that returns the widget to be built.
-  /// This function is called whenever the widget needs to rebuild.
+  /// Builds the widget from the current source values.
   final Widget Function(BuildContext context) builder;
 
-  /// An optional function that determines whether the widget should rebuild
-  /// when any of the `listenables` notify their listeners.
-  /// If it returns `true`, the [builder] function is called to rebuild the widget.
-  /// If `false`, the widget is not rebuilt. If null, the widget rebuilds on every notification.
+  /// Whether a source notification should request a rebuild.
+  ///
+  /// Defaults to accepting every notification.
   final bool Function()? buildWhen;
 
-  /// An optional [Duration] that sets a minimum interval between rebuilds
-  /// to limit the frequency of rebuilds during rapid state changes.
+  /// The minimum interval between rebuild requests from the sources.
+  ///
+  /// The first accepted notification requests a rebuild immediately. During
+  /// the interval, further accepted notifications share one trailing rebuild.
+  /// A null, zero, or negative duration lets every accepted notification through.
   final Duration? threshold;
 
   @override
@@ -59,83 +48,77 @@ class ListenablesBuilder extends StatefulWidget {
 }
 
 class _ListenablesBuilderState extends State<ListenablesBuilder> {
-  DateTime? _lastBuildTime;
+  Set<Listenable> _activeListenables = Set<Listenable>.identity();
   Timer? _thresholdTimer;
-  final Set<Listenable> _activeListenables = {}; // Track active listeners
+  bool _pendingBuild = false;
 
   @override
   void initState() {
     super.initState();
-    _addListeners();
+    _updateListeners();
   }
 
-  void _addListeners() {
-    for (final listenable in widget.listenables) {
-      if (listenable != null && !_activeListenables.contains(listenable)) {
-        listenable.addListener(_listener);
-        _activeListenables.add(listenable);
-      }
+  bool _updateListeners() {
+    final sources = Set<Listenable>.identity()
+      ..addAll(widget.listenables.nonNulls);
+    if (setEquals(_activeListenables, sources)) {
+      return false;
     }
-  }
-
-  void _removeListeners() {
-    for (final listenable in _activeListenables) {
-      listenable.removeListener(_listener);
+    for (final source in _activeListenables.difference(sources)) {
+      source.removeListener(_listener);
     }
-    _activeListenables.clear();
+    for (final source in sources.difference(_activeListenables)) {
+      source.addListener(_listener);
+    }
+    _activeListenables = sources;
+    return true;
   }
 
   void _listener() {
-    if (!(widget.buildWhen?.call() ?? true)) {
+    if (!mounted || !(widget.buildWhen?.call() ?? true)) {
       return;
     }
-
-    final threshold = widget.threshold;
-    final now = DateTime.now();
-
-    if (threshold == null ||
-        _lastBuildTime == null ||
-        now.difference(_lastBuildTime!) >= threshold) {
-      _thresholdTimer?.cancel();
-      _thresholdTimer = null;
-      _triggerBuild();
-      return;
-    }
-
     if (_thresholdTimer != null) {
+      _pendingBuild = true;
       return;
     }
-
-    final remaining = threshold - now.difference(_lastBuildTime!);
-    _thresholdTimer = Timer(remaining, () {
-      _thresholdTimer = null;
-      if (!mounted) {
-        return;
-      }
-      _triggerBuild();
-    });
+    _requestBuild();
   }
 
-  void _triggerBuild() {
-    if (!mounted) {
-      return;
-    }
+  void _requestBuild() {
     setState(() {
-      _lastBuildTime = DateTime.now();
+      _pendingBuild = false;
     });
+    final threshold = widget.threshold;
+    if (threshold != null && threshold > Duration.zero) {
+      _thresholdTimer = Timer(threshold, () {
+        _thresholdTimer = null;
+        if (_pendingBuild) {
+          _requestBuild();
+        }
+      });
+    }
   }
 
   @override
   void didUpdateWidget(ListenablesBuilder oldWidget) {
     super.didUpdateWidget(oldWidget);
-    _removeListeners();
-    _addListeners();
+    final sourcesChanged = _updateListeners();
+    // The parent is already rebuilding with the latest values. Keep the
+    // running interval when the same sources and threshold stay in use.
+    _pendingBuild = false;
+    if (sourcesChanged || oldWidget.threshold != widget.threshold) {
+      _thresholdTimer?.cancel();
+      _thresholdTimer = null;
+    }
   }
 
   @override
   void dispose() {
     _thresholdTimer?.cancel();
-    _removeListeners();
+    for (final source in _activeListenables) {
+      source.removeListener(_listener);
+    }
     super.dispose();
   }
 

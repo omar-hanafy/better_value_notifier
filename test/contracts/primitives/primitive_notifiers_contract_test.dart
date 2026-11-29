@@ -1,6 +1,10 @@
+import 'dart:ui' show Color;
+
 import 'package:better_value_notifier/better_value_notifier.dart';
-import 'package:flutter/foundation.dart' show ValueListenable;
-import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart' show Brightness, ValueListenable;
+// Exercise the SDK enum used by existing 1.x callers.
+// ignore: deprecated_member_use
+import 'package:flutter/material.dart' show ThemeMode;
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../helpers/notification_probe.dart';
@@ -98,6 +102,8 @@ void main() {
       expect(brightness.isDark, isTrue);
       brightness.setLight();
       expect(brightness.isLight, isTrue);
+      // Existing clients can still call the original alias.
+      // ignore: deprecated_member_use_from_same_package
       brightness.setDart();
       expect(brightness.isDark, isTrue);
     });
@@ -109,12 +115,14 @@ void main() {
 
       withProbe(notifier, (probe) {
         expect(notifier.alpha, closeTo(1.0, 0.001));
+        // The opacity alias remains available to 1.x callers.
+        // ignore: deprecated_member_use_from_same_package
         expect(notifier.opacity, closeTo(1.0, 0.001));
         expect(notifier.red, closeTo(const Color(0xFF336699).r, 0.001));
         expect(notifier.green, closeTo(const Color(0xFF336699).g, 0.001));
         expect(notifier.blue, closeTo(const Color(0xFF336699).b, 0.001));
         expect(notifier.withAlpha(128).a, closeTo(128 / 255, 0.001));
-        expect(notifier.withOpacity(0.5).a, closeTo(0.5, 0.01));
+        expect(notifier.withOpacity(0.1234).a, 0.1234);
         expect(notifier.withRed(10).r, closeTo(10 / 255, 0.001));
         expect(notifier.withGreen(20).g, closeTo(20 / 255, 0.001));
         expect(notifier.withBlue(30).b, closeTo(30 / 255, 0.001));

@@ -18,6 +18,7 @@ class DerivedValueListenable<T> extends ChangeNotifier
     implements ValueListenable<T> {
   /// Creates a derived value from [dependencies] using [compute].
   ///
+  /// Each distinct dependency instance is subscribed to once.
   /// When any dependency notifies, [compute] is called again. Listeners are
   /// notified only if the computed value changed according to [equals], which
   /// defaults to `==`.
@@ -27,7 +28,7 @@ class DerivedValueListenable<T> extends ChangeNotifier
     ValueEquality<T>? equals,
   }) : _compute = compute,
        _equals = equals ?? _defaultEquals,
-       _dependencies = List<Listenable>.unmodifiable({...dependencies}),
+       _dependencies = Set<Listenable>.identity()..addAll(dependencies),
        _value = compute() {
     for (final dependency in _dependencies) {
       dependency.addListener(_recompute);
@@ -36,7 +37,7 @@ class DerivedValueListenable<T> extends ChangeNotifier
 
   final T Function() _compute;
   final ValueEquality<T> _equals;
-  final List<Listenable> _dependencies;
+  final Set<Listenable> _dependencies;
   bool _isDisposed = false;
   T _value;
 
@@ -133,15 +134,14 @@ extension FHUValueListenableExtensions<T> on ValueListenable<T> {
     equals: equals,
   );
 
-  /// Registers a callback to be invoked whenever the `ValueNotifier`'s value changes.
+  /// Calls [action] on each notification and returns a callback to unsubscribe.
   VoidCallback onChange(void Function(T value) action) {
     void listener() => action(value);
     addListener(listener);
     return () => removeListener(listener);
   }
 
-  /// Registers a debounced callback which is invoked only after the notifier's value
-  /// is stable for the specified [duration].
+  /// Calls [action] after [duration] has elapsed since the last notification.
   VoidCallback debounce(Duration duration, void Function(T value) action) {
     Timer? debounceTimer;
 
@@ -158,30 +158,34 @@ extension FHUValueListenableExtensions<T> on ValueListenable<T> {
     };
   }
 
-  /// Converts this [ValueListenable] into a broadcast [Stream].
+  /// A broadcast stream for direct, synchronous callbacks.
   ///
-  /// The current [value] is emitted immediately when the first listener
-  /// subscribes, then emitted again whenever the listenable notifies.
-  Stream<T> get stream {
-    late final StreamController<T> controller;
-    VoidCallback? listener;
+  /// The first listener receives [value] inside `listen`, before the subscription
+  /// is returned. Listeners that join later receive future updates.
+  /// Unpaused subscriptions receive updates synchronously once any buffered
+  /// events from a pause have drained.
+  /// Use [asyncStream] for [Stream.first] or to update this source from a callback.
+  Stream<T> get stream => _broadcastStream(sync: true);
 
+  /// A broadcast stream that delivers values asynchronously in notification order.
+  ///
+  /// The first subscriber after an idle period receives the [value] captured
+  /// at subscription. Other active subscribers receive subsequent notifications.
+  /// The bridge detaches from the source when the last subscription is cancelled.
+  /// Values are passed by reference, so mutable contents can change before delivery.
+  Stream<T> get asyncStream => _broadcastStream(sync: false);
+
+  Stream<T> _broadcastStream({required bool sync}) {
+    late final StreamController<T> controller;
     void emit() => controller.add(value);
 
     controller = StreamController<T>.broadcast(
-      sync: true,
+      sync: sync,
       onListen: () {
-        listener ??= emit;
-        addListener(listener!);
+        addListener(emit);
         emit();
       },
-      onCancel: () {
-        final activeListener = listener;
-        if (activeListener == null) {
-          return;
-        }
-        removeListener(activeListener);
-      },
+      onCancel: () => removeListener(emit),
     );
 
     return controller.stream;

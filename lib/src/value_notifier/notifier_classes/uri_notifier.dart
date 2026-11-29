@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart';
 
 /// create a [ValueNotifier] of type [Uri], which reacts just like normal [Uri],
 /// but with notifier capabilities.

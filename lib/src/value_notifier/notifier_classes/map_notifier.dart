@@ -1,11 +1,23 @@
-import 'package:flutter/foundation.dart' show mapEquals;
-import 'package:flutter/material.dart';
+import 'package:better_value_notifier/src/value_notifier/notifier_classes/collection_views.dart';
+import 'package:flutter/foundation.dart' show ValueNotifier, mapEquals;
 
 /// create a [ValueNotifier] of type Map, which reacts just like normal [Map],
 /// but with notifier capabilities.
 class MapNotifier<K, V> extends ValueNotifier<Map<K, V>> implements Map<K, V> {
-  /// Creates a notifier backed by an initial map.
-  MapNotifier(Map<K, V> initial) : super(Map<K, V>.from(initial));
+  /// Creates a notifier with a copy of [initial].
+  MapNotifier(Map<K, V> initial)
+    : _collection = CollectionValue(Map<K, V>.from(initial)),
+      super(const <Never, Never>{});
+
+  final CollectionValue<Map<K, V>> _collection;
+
+  @override
+  Map<K, V> get value => _collection.value;
+
+  @override
+  set value(Map<K, V> newValue) {
+    if (_collection.assign(newValue)) notifyListeners();
+  }
 
   @override
   void notifyListeners() {
@@ -27,11 +39,7 @@ class MapNotifier<K, V> extends ValueNotifier<Map<K, V>> implements Map<K, V> {
 
   /// Clones the current map so listeners are notified after in-place changes.
   void refresh() {
-    final map = value;
-    final newMap = {...map};
-    value = newMap;
-    // force notify if the value setter did not trigger.
-    if (map == newMap) notifyListeners();
+    _collection.refresh(value, (map) => {...map}, (next) => value = next);
   }
 
   /// Will notifyListeners after a specific [action] has been made,
@@ -55,9 +63,10 @@ class MapNotifier<K, V> extends ValueNotifier<Map<K, V>> implements Map<K, V> {
   /// Provides a view of this map as having [RK] keys and [RV] instances,
   /// if necessary.
   ///
-  /// If this map is already a `Map<RK, RV>`, it is returned unchanged.
+  /// The view shares the map currently held in [value]. Writes through it are
+  /// silent. Call [refresh] to notify listeners and publish a new map.
   ///
-  /// If this set contains only keys of type [RK] and values of type [RV],
+  /// If this map contains only keys of type [RK] and values of type [RV],
   /// all read operations will work correctly.
   /// If any operation exposes a non-[RK] key or non-[RV] value,
   /// the operation will throw instead.
@@ -118,9 +127,10 @@ class MapNotifier<K, V> extends ValueNotifier<Map<K, V>> implements Map<K, V> {
   void operator []=(K key, V value) =>
       _updateOnAction(() => this.value[key] = value);
 
-  /// The map entries of [this].
+  /// The entries of the current map.
   @override
-  Iterable<MapEntry<K, V>> get entries => value.entries;
+  Iterable<MapEntry<K, V>> get entries =>
+      _collection.select(() => value, (map) => map.entries);
 
   /// Returns a new map where all entries of this map are transformed by
   /// the given [convert] function.
@@ -288,7 +298,7 @@ class MapNotifier<K, V> extends ValueNotifier<Map<K, V>> implements Map<K, V> {
   void forEach(void Function(K key, V value) action) =>
       mutate((map) => map.forEach(action));
 
-  /// The keys of [this].
+  /// The keys of the current map.
   ///
   /// The returned iterable has efficient `length` and `contains` operations,
   /// based on [length] and [containsKey] of the map.
@@ -298,9 +308,9 @@ class MapNotifier<K, V> extends ValueNotifier<Map<K, V>> implements Map<K, V> {
   ///
   /// Modifying the map while iterating the keys may break the iteration.
   @override
-  Iterable<K> get keys => value.keys;
+  Iterable<K> get keys => _collection.select(() => value, (map) => map.keys);
 
-  /// The values of [this].
+  /// The values of the current map.
   ///
   /// The values are iterated in the order of their corresponding keys.
   /// This means that iterating [keys] and [values] in parallel will
@@ -312,7 +322,8 @@ class MapNotifier<K, V> extends ValueNotifier<Map<K, V>> implements Map<K, V> {
   ///
   /// Modifying the map while iterating the values may break the iteration.
   @override
-  Iterable<V> get values => value.values;
+  Iterable<V> get values =>
+      _collection.select(() => value, (map) => map.values);
 
   /// The number of key/value pairs in the map.
   @override

@@ -1,5 +1,8 @@
-import 'package:flutter/material.dart';
+import 'dart:ui' show Color;
+
 import 'package:better_value_notifier/notifier_classes.dart';
+import 'package:better_value_notifier/src/value_notifier/sdk_theme_mode.dart';
+import 'package:flutter/foundation.dart';
 
 /// Extension on any non-nullable [Object].
 ///

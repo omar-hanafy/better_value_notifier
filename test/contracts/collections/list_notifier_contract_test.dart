@@ -1,3 +1,4 @@
+import 'dart:collection';
 import 'dart:math';
 
 import 'package:better_value_notifier/better_value_notifier.dart';
@@ -15,6 +16,75 @@ void main() {
       source.add(3);
 
       expect(notifier.value, [1, 2]);
+    });
+
+    group('fixed-length lists', () {
+      final factories = <String, ListNotifier<int> Function()>{
+        'filled': () => ListNotifier.filled(2, 1),
+        'generate': () => ListNotifier.generate(2, (i) => i, growable: false),
+        'empty': ListNotifier<int>.empty,
+        'from': () => ListNotifier.from([1, 2], growable: false),
+        'of': () => ListNotifier.of([1, 2], growable: false),
+        'toList': () => ListNotifier([1, 2]).toList(growable: false),
+      };
+      for (final factory in factories.entries) {
+        test('${factory.key} keeps its length across refreshes', () {
+          final notifier = factory.value();
+          final before = notifier.value;
+          withProbe(notifier, (probe) {
+            expect(() => notifier.add(3), throwsUnsupportedError);
+            if (notifier.isNotEmpty) {
+              notifier[0] = 9;
+            } else {
+              notifier.refresh();
+            }
+            expect(notifier.value, isNot(same(before)));
+            if (before.isNotEmpty) {
+              before[0] = 7;
+              expect(notifier[0], 9);
+            }
+            expect(() => notifier.add(3), throwsUnsupportedError);
+            notifier.update(notifier.value);
+            expect(() => notifier.value.add(3), throwsUnsupportedError);
+            expect(probe.count, 2);
+          });
+        });
+      }
+    });
+
+    test(
+      'unmodifiable lists stay read-only across notification boundaries',
+      () {
+        final notifier = ListNotifier.unmodifiable([1, 2]);
+        final before = notifier.value;
+        withProbe(notifier, (probe) {
+          expect(notifier.any((v) => v == 1), isTrue);
+          expect(notifier.value, isNot(same(before)));
+          expect(() => notifier[0] = 9, throwsUnsupportedError);
+          notifier.mutate((list) => list.length);
+          expect(() => notifier.value.add(3), throwsUnsupportedError);
+          expect(probe.count, 2);
+        });
+      },
+    );
+
+    test('list replacements acquire their own mutation behavior', () {
+      final notifier = ListNotifier.unmodifiable([1]);
+      final assigned = [2];
+      notifier.value = assigned;
+      expect(notifier.value, same(assigned));
+      notifier.refresh();
+      notifier.add(3);
+      expect(notifier.value, [2, 3]);
+      expect(assigned, [2]);
+
+      final fixed = ListNotifier.filled(1, 0);
+      final replacement = [4];
+      fixed.update(replacement);
+      fixed.refresh();
+      fixed.add(5);
+      expect(fixed.value, [4, 5]);
+      expect(replacement, [4]);
     });
 
     test('direct deep mutation does not notify until refresh or update', () {
@@ -275,22 +345,18 @@ void main() {
               ? ListNotifier<MutableUser>([MutableUser('a')])
               : ListNotifier<MutableUser>([MutableUser('a'), MutableUser('b')]);
 
-          withProbe(
-            notifier,
-            (probe) {
-              entry.value(notifier);
-              expectSingleNotification(probe);
-              expect(
-                notifier.value.any(
-                  (user) =>
-                      user.name.contains('-') ||
-                      user.name == entry.key.replaceAll('Where', '-where'),
-                ),
-                isTrue,
-              );
-            },
-            snapshot: () => notifier.value.map((user) => user.name).toList(),
-          );
+          withProbe(notifier, (probe) {
+            entry.value(notifier);
+            expectSingleNotification(probe);
+            expect(
+              notifier.value.any(
+                (user) =>
+                    user.name.contains('-') ||
+                    user.name == entry.key.replaceAll('Where', '-where'),
+              ),
+              isTrue,
+            );
+          }, snapshot: () => notifier.value.map((user) => user.name).toList());
         });
       }
     });
@@ -354,18 +420,190 @@ void main() {
       });
     });
 
-    test('lazy iterables see later mutations when re-iterated', () {
-      final notifier = ListNotifier<int>([1, 2, 3]);
-      final even = notifier.where((value) => value.isEven);
-      final duplicated = notifier.map((value) => value * 2);
-
-      expect(even.toList(), [2]);
-      expect(duplicated.toList(), [2, 4, 6]);
+    test('retained list views follow refreshes until the list is replaced', () {
+      final notifier = ListNotifier([1, 2, 3]);
+      var mapped = 0;
+      final views = <String, (Iterable<int>, List<int>)>{
+        'reversed': (notifier.reversed, [10, 8, 6]),
+        'getRange': (notifier.getRange(1, 3), [8, 10]),
+        'followedBy': (notifier.followedBy([0]), [6, 8, 10, 0]),
+        'map': (
+          notifier.map((value) {
+            mapped++;
+            return value * 2;
+          }),
+          [12, 16, 20],
+        ),
+        'where': (notifier.where((value) => value.isEven), [6, 8, 10]),
+        'whereType': (notifier.whereType<int>(), [6, 8, 10]),
+        'expand': (notifier.expand((value) => [value, 1]), [6, 1, 8, 1, 10, 1]),
+        'take': (notifier.take(2), [6, 8]),
+        'takeWhile': (notifier.takeWhile((value) => value < 9), [6, 8]),
+        'skip': (notifier.skip(1), [8, 10]),
+        'skipWhile': (notifier.skipWhile((value) => value < 9), [10]),
+      };
+      final indexed = notifier.asMap();
 
       notifier.add(4);
+      notifier.setAll(0, [6, 8, 10]);
+      notifier.removeLast();
+      notifier.update(notifier.value);
+      notifier.update([90]);
+      notifier.add(91);
+      expect(notifier.reversed, [91, 90]);
 
-      expect(even.toList(), [2, 4]);
-      expect(duplicated.toList(), [2, 4, 6, 8]);
+      withProbe(notifier, (probe) {
+        expect(mapped, 0);
+        for (final entry in views.entries) {
+          expect(entry.value.$1.toList(), entry.value.$2, reason: entry.key);
+        }
+        expect(mapped, 3);
+        expect(indexed, {0: 6, 1: 8, 2: 10});
+        expect(() => indexed[0] = 0, throwsUnsupportedError);
+        expectNoNotification(probe);
+      });
+    });
+
+    test(
+      'a retained range validates on creation and allows later shrinkage',
+      () {
+        final notifier = ListNotifier([1, 2, 3]);
+        expect(() => notifier.getRange(1, 4), throwsRangeError);
+        final range = notifier.getRange(1, 3);
+        notifier.length = 1;
+        expect(range, isEmpty);
+        notifier.add(6);
+        expect(range, [6]);
+        notifier.value = [5, 0];
+        expect(range, [6]);
+      },
+    );
+
+    test('a wrapped read-only list view can become its own replacement', () {
+      final notifier = ListNotifier([1, 2]);
+      final reversed = notifier.reversed;
+      final wrapped = UnmodifiableListView(reversed);
+      withProbe(notifier, (probe) {
+        notifier.value = wrapped;
+        expect(notifier.value, same(wrapped));
+        expect(notifier.length, 2);
+        expect(notifier.first, 2);
+        notifier.refresh();
+        notifier.add(3);
+        expect(notifier.value, [2, 1, 3]);
+        expect(reversed, [2, 1]);
+        expect(probe.count, 3);
+      });
+    });
+
+    test('listeners can replace the refreshed list with a retained view', () {
+      final notifier = ListNotifier([1]);
+      final reversed = notifier.reversed;
+      final observed = <List<int>>[];
+      late Iterable<int> replacementView;
+      notifier.addListener(() {
+        observed.add(notifier.value.toList());
+        if (observed.length == 1) {
+          notifier.value = UnmodifiableListView(reversed);
+        } else if (observed.length == 2) {
+          replacementView = notifier.reversed;
+        }
+      });
+
+      notifier.add(2);
+      notifier.refresh();
+      notifier.add(3);
+      expect(observed, [
+        [1, 2],
+        [2, 1],
+        [2, 1],
+        [2, 1, 3],
+      ]);
+      expect(reversed, [2, 1]);
+      expect(replacementView, [3, 1, 2]);
+    });
+
+    test(
+      'retained list views already see writes while delivery is deferred',
+      () {
+        final notifier = _DeferredList([1]);
+        final outgoing = notifier.reversed;
+        final trace = <String>[];
+        notifier.beforeDelivery = () {
+          trace.add(
+            'publish ${notifier.value.join()} / ${notifier.reversed.join()} / '
+            '${outgoing.join()}',
+          );
+        };
+        notifier.addListener(
+          () => trace.add('deliver ${notifier.reversed.join()}'),
+        );
+
+        notifier.add(2);
+        notifier.add(3);
+        final wrapped = UnmodifiableListView(outgoing);
+        notifier.value = wrapped;
+        expect(notifier.value, same(wrapped));
+        notifier.refresh();
+        notifier.add(4);
+        notifier.deliver();
+
+        expect(trace, [
+          'publish 12 / 21 / 21',
+          'publish 123 / 321 / 321',
+          'publish 321 / 123 / 321',
+          'publish 321 / 123 / 321',
+          'publish 3214 / 4123 / 321',
+          'deliver 4123',
+        ]);
+      },
+    );
+
+    test('a subclass can intercept and decline a refresh assignment', () {
+      final notifier = _FilteringList([1]);
+      final before = notifier.value;
+      final view = notifier.reversed;
+      withProbe(notifier, (probe) {
+        notifier.refresh();
+        expect(notifier.assignments, 1);
+        expect(notifier.value, same(before));
+        expectNoNotification(probe);
+        notifier.accept = true;
+        notifier.refresh();
+        notifier.add(2);
+        expect(notifier.assignments, 3);
+        expect(notifier.value, isNot(same(before)));
+        expect(view, [2, 1]);
+        expect(probe.count, 2);
+      });
+    });
+
+    test('list casts share one value and can become the assigned value', () {
+      final notifier = ListNotifier([1]);
+      final view = notifier.cast<int>();
+      withProbe(notifier, (probe) {
+        notifier.value = view;
+        expect(notifier.value, same(view));
+        view.add(2);
+        expect(notifier.value, [1, 2]);
+        expect(probe.count, 1);
+        notifier.refresh();
+        view.add(3);
+        expect(notifier.value, [1, 2]);
+        expect(probe.count, 2);
+        expect(() => notifier.cast<num>().add(2.5), throwsA(isA<TypeError>()));
+      });
+
+      final wrapped = UnmodifiableListView(notifier.cast<int>());
+      notifier.value = wrapped;
+      expect(notifier.value, same(wrapped));
+      expect(notifier[0], 1);
+      expect(() => notifier.add(3), throwsUnsupportedError);
+    });
+
+    test('join preserves its separator', () {
+      final notifier = ListNotifier(['a', 'b']);
+      expect(notifier.join(', '), 'a, b');
     });
 
     test('concurrent modification through forEach surfaces Dart errors', () {
@@ -394,4 +632,28 @@ void main() {
       }, snapshot: () => List<int>.from(notifier.value));
     });
   });
+}
+
+class _DeferredList extends ListNotifier<int> {
+  _DeferredList(super.initial);
+
+  void Function()? beforeDelivery;
+
+  @override
+  void notifyListeners() => beforeDelivery?.call();
+
+  void deliver() => super.notifyListeners();
+}
+
+class _FilteringList extends ListNotifier<int> {
+  _FilteringList(super.initial);
+
+  int assignments = 0;
+  bool accept = false;
+
+  @override
+  set value(List<int> newValue) {
+    assignments++;
+    if (accept) super.value = newValue;
+  }
 }

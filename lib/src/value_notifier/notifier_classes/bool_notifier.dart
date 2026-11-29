@@ -1,8 +1,10 @@
-import 'package:flutter/cupertino.dart';
+import 'package:flutter/foundation.dart';
 
 /// allows to quickly create a ValueNotifier of type bool.
 class BoolNotifier extends ValueNotifier<bool> {
   /// Creates a notifier that stores a boolean value.
+  // Keep the positional constructor used by existing 1.x callers.
+  // ignore: avoid_positional_boolean_parameters
   BoolNotifier(super.initial);
 
   @override
@@ -17,6 +19,8 @@ class BoolNotifier extends ValueNotifier<bool> {
 
   /// similar to value setter but this one force trigger the notifyListeners()
   /// event if newValue == value.
+  // The 1.x update method accepts its new value positionally.
+  // ignore: avoid_positional_boolean_parameters
   void update(bool newValue) {
     final shouldForceNotify = value == newValue;
     value = newValue;

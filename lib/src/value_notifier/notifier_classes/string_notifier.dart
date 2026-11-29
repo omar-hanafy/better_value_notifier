@@ -182,6 +182,8 @@ class StringNotifier extends ValueNotifier<String> {
   ///
   /// Both [start] and [end] must be non-negative and no greater than [length];
   /// [end], if provided, must be greater than or equal to [start].
+  // Preserve the positional refresh argument published in 1.0.0.
+  // ignore: avoid_positional_boolean_parameters
   String substring(int start, [int? end, bool refresh = true]) =>
       value.substring(start, end);
 
@@ -277,6 +279,8 @@ class StringNotifier extends ValueNotifier<String> {
   /// `"&nbsp;"` or `"\u{10002}`".
   /// In that case, the user should make sure that `this.length` is
   /// the correct measure of the string's length.
+  // Preserve the positional refresh argument published in 1.0.0.
+  // ignore: avoid_positional_boolean_parameters
   String padLeft(int width, [String padding = ' ', bool refresh = true]) =>
       value.padLeft(width, padding);
 
@@ -302,6 +306,8 @@ class StringNotifier extends ValueNotifier<String> {
   /// `"&nbsp;"` or `"\u{10002}`".
   /// In that case, the user should make sure that `this.length` is
   /// the correct measure of the string's length.
+  // Preserve the positional refresh argument published in 1.0.0.
+  // ignore: avoid_positional_boolean_parameters
   String padRight(int width, [String padding = ' ', bool refresh = true]) =>
       value.padRight(width, padding);
 
@@ -338,6 +344,8 @@ class StringNotifier extends ValueNotifier<String> {
     Pattern from,
     String to, [
     int startIndex = 0,
+    // Preserve the positional refresh argument published in 1.0.0.
+    // ignore: avoid_positional_boolean_parameters
     bool refresh = true,
   ]) => value.replaceFirst(from, to, startIndex);
 
@@ -361,6 +369,8 @@ class StringNotifier extends ValueNotifier<String> {
     Pattern from,
     String Function(Match match) replace, [
     int startIndex = 0,
+    // Preserve the positional refresh argument published in 1.0.0.
+    // ignore: avoid_positional_boolean_parameters
     bool refresh = true,
   ]) => value.replaceFirstMapped(from, replace, startIndex);
 

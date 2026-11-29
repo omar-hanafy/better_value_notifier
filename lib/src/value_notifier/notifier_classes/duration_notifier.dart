@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart';
 
 /// create a [ValueNotifier] of type [Duration], which reacts just like normal [Duration],
 /// but with notifier capabilities.

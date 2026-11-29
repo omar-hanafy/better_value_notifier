@@ -1,3 +1,17 @@
+## 1.1.0
+
+### Added
+
+- `ValueListenable.asyncStream` delivers the value captured on subscription and subsequent notifications asynchronously. It supports `await notifier.asyncStream.first` and callbacks that update the same notifier. The existing `stream` getter keeps synchronous delivery.
+
+### Fixed
+
+- Derived listenables and `ListenablesBuilder` observe distinct source instances even when they compare equal. Throttled builders discard queued rebuilds that a parent rebuild has superseded.
+- Fixed-length list and unmodifiable list/set factories keep their restrictions across refreshes until the backing collection is replaced. `SetNotifier.castFrom` keeps tracking its source across refreshes.
+- Read-only views returned by the notifier, including `where`, `reversed`, and map keys, follow repeated mutations and refreshes. Replacing the backing collection leaves existing views attached to the outgoing collection.
+- `SetNotifier.refresh()` notifies listeners when the backing set compares equal to a fresh copy.
+- `ListNotifier.join` honors its separator, and `toList(growable: false)` returns a fixed-length copy.
+
 ## 1.0.0
 
 ### Added

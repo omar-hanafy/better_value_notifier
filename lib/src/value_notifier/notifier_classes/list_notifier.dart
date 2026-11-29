@@ -1,47 +1,90 @@
+import 'dart:collection';
 import 'dart:math';
 import 'dart:typed_data' show Uint8List;
 
-import 'package:flutter/foundation.dart' show listEquals;
-import 'package:flutter/material.dart';
+import 'package:better_value_notifier/src/value_notifier/notifier_classes/collection_views.dart';
+import 'package:flutter/foundation.dart' show ValueNotifier, listEquals;
 
 /// create a [ValueNotifier] of type List, which reacts just like normal [List],
 /// but with notifier capabilities.
 class ListNotifier<E> extends ValueNotifier<List<E>> implements List<E> {
-  /// Creates a notifier backed by [initial].
-  ListNotifier(List<E> initial) : super(List<E>.from(initial));
+  /// Creates a notifier with a growable copy of [initial].
+  ListNotifier(List<E> initial)
+    : this._raw(List<E>.from(initial), growable: true);
 
-  ListNotifier._raw(super.initial);
+  ListNotifier._raw(List<E> initial, {required bool growable})
+    : _collection = CollectionValue(
+        initial,
+        copyForRefresh: growable
+            ? null
+            : (list) => List<E>.of(list, growable: false),
+      ),
+      super(const <Never>[]);
+
+  ListNotifier._unmodifiable(Iterable<E> elements)
+    : _collection = CollectionValue(
+        List<E>.unmodifiable(elements),
+        copyForRefresh: List<E>.unmodifiable,
+      ),
+      super(const <Never>[]);
+
+  final CollectionValue<List<E>> _collection;
+
+  List<E> get _view =>
+      UnmodifiableListView(_collection.select(value, (list) => list));
 
   /// Generates a ValueNotifierList with values.
   factory ListNotifier.generate(
     int length,
     E Function(int index) generator, {
     bool growable = true,
-  }) => ListNotifier._raw(List.generate(length, generator, growable: growable));
+  }) => ListNotifier._raw(
+    List.generate(length, generator, growable: growable),
+    growable: growable,
+  );
 
   /// Creates a list with [length] entries, each initialized to [fill].
   factory ListNotifier.filled(int length, E fill, {bool growable = false}) {
-    return ListNotifier._raw(List.filled(length, fill, growable: growable));
+    return ListNotifier._raw(
+      List.filled(length, fill, growable: growable),
+      growable: growable,
+    );
   }
 
   /// Creates an empty list notifier.
   factory ListNotifier.empty({bool growable = false}) {
-    return ListNotifier._raw(List.empty(growable: growable));
+    return ListNotifier._raw(
+      List.empty(growable: growable),
+      growable: growable,
+    );
   }
 
   /// Creates a list containing all [elements].
   factory ListNotifier.from(Iterable<E> elements, {bool growable = true}) {
-    return ListNotifier._raw(List.from(elements, growable: growable));
+    return ListNotifier._raw(
+      List.from(elements, growable: growable),
+      growable: growable,
+    );
   }
 
   /// Creates a list from [elements].
   factory ListNotifier.of(Iterable<E> elements, {bool growable = true}) {
-    return ListNotifier._raw(List.of(elements, growable: growable));
+    return ListNotifier._raw(
+      List.of(elements, growable: growable),
+      growable: growable,
+    );
   }
 
   /// Creates an unmodifiable list containing all [elements].
-  factory ListNotifier.unmodifiable(Iterable<E> elements) {
-    return ListNotifier._raw(List.unmodifiable(elements));
+  factory ListNotifier.unmodifiable(Iterable<E> elements) =
+      ListNotifier<E>._unmodifiable;
+
+  @override
+  List<E> get value => _collection.value;
+
+  @override
+  set value(List<E> newValue) {
+    if (_collection.assign(newValue)) notifyListeners();
   }
 
   @override
@@ -65,11 +108,7 @@ class ListNotifier<E> extends ValueNotifier<List<E>> implements List<E> {
 
   /// Clones the current list so listeners are notified after in-place changes.
   void refresh() {
-    final list = value;
-    final newList = [...list];
-    value = newList;
-    // force notify if the value setter did not trigger.
-    if (list == newList) notifyListeners();
+    _collection.refresh(value, (list) => [...list], (next) => value = next);
   }
 
   /// Will notifyListeners after a specific [action] has been made,
@@ -107,9 +146,10 @@ class ListNotifier<E> extends ValueNotifier<List<E>> implements List<E> {
   /// That means that you can do `listOfStrings.cast<int>().remove("a")`
   /// successfully, even if it looks like it shouldn't have any effect.
   ///
-  /// Typically implemented as `List.castFrom<E, R>(this)`.
+  /// The view shares the list currently held in [value]. Writes through it are
+  /// silent. Call [refresh] to notify listeners and publish a new list.
   @override
-  List<R> cast<R>() => value.cast();
+  List<R> cast<R>() => value.cast<R>();
 
   /// The object at the given [index] in the list.
   ///
@@ -243,7 +283,7 @@ class ListNotifier<E> extends ValueNotifier<List<E>> implements List<E> {
   /// print(reverseOrder.toList()); // [four, three, two]
   /// ```
   @override
-  Iterable<E> get reversed => value.reversed;
+  Iterable<E> get reversed => _view.reversed;
 
   /// Sorts this list according to the order specified by the [compare] function.
   ///
@@ -320,7 +360,7 @@ class ListNotifier<E> extends ValueNotifier<List<E>> implements List<E> {
   /// final second = notes.indexWhere((note) => note.startsWith('r'), 2); // 3
   /// ```
   ///
-  /// Returns -1 if [element] is not found.
+  /// Returns -1 if no element satisfies [test].
   /// ```dart
   /// final notes = ['do', 're', 'mi', 're'].notifier;
   /// final index = notes.indexWhere((note) => note.startsWith('k')); // -1
@@ -343,7 +383,7 @@ class ListNotifier<E> extends ValueNotifier<List<E>> implements List<E> {
   ///     2); // 1
   /// ```
   ///
-  /// Returns -1 if [element] is not found.
+  /// Returns -1 if no element satisfies [test].
   /// ```dart
   /// final notes = ['do', 're', 'mi', 're'].notifier;
   /// final index = notes.lastIndexWhere((note) => note.startsWith('k'));
@@ -475,6 +515,17 @@ class ListNotifier<E> extends ValueNotifier<List<E>> implements List<E> {
     return _updateOnAction(() => this.value.remove(value));
   }
 
+  /// Removes and returns the last object in this list.
+  ///
+  /// The list must be growable and non-empty.
+  /// ```dart
+  /// final parts = ['head', 'shoulder', 'knees', 'toes'].notifier;
+  /// final retVal = parts.removeLast(); // toes
+  /// print(parts); // [head, shoulder, knees]
+  /// ```
+  @override
+  E removeLast() => _updateOnAction(() => value.removeLast());
+
   /// Removes the object at position [index] from this list.
   ///
   /// This method reduces the length of `this` by one and moves all later objects
@@ -488,17 +539,6 @@ class ListNotifier<E> extends ValueNotifier<List<E>> implements List<E> {
   /// final parts = ['head', 'shoulder', 'knees', 'toes'].notifier;
   /// final retVal = parts.removeAt(2); // knees
   /// print(parts); // [head, shoulder, toes]
-  /// ```
-  @override
-  E removeLast() => _updateOnAction(() => value.removeLast());
-
-  /// Removes and returns the last object in this list.
-  ///
-  /// The list must be growable and non-empty.
-  /// ```dart
-  /// final parts = ['head', 'shoulder', 'knees', 'toes'].notifier;
-  /// final retVal = parts.removeLast(); // toes
-  /// print(parts); // [head, shoulder, knees]
   /// ```
   @override
   E removeAt(int index) => _updateOnAction(() => value.removeAt(index));
@@ -593,7 +633,7 @@ class ListNotifier<E> extends ValueNotifier<List<E>> implements List<E> {
   /// print(secondRange.join(', ')); // blue, orange, pink
   /// ```
   @override
-  Iterable<E> getRange(int start, int end) => value.getRange(start, end);
+  Iterable<E> getRange(int start, int end) => _view.getRange(start, end);
 
   /// Writes some elements of [iterable] into a range of this list.
   ///
@@ -722,7 +762,7 @@ class ListNotifier<E> extends ValueNotifier<List<E>> implements List<E> {
   /// map.keys.toList(); // [0, 1, 2, 3]
   /// ```
   @override
-  Map<int, E> asMap() => value.asMap();
+  Map<int, E> asMap() => _view.asMap();
 
   /// A new `Iterator` that allows iterating the elements of this `Iterable`.
   ///
@@ -765,7 +805,7 @@ class ListNotifier<E> extends ValueNotifier<List<E>> implements List<E> {
   /// print(updated); // (Earth, Jupiter, Mars, Venus)
   /// ```
   @override
-  Iterable<E> followedBy(Iterable<E> other) => value.followedBy(other);
+  Iterable<E> followedBy(Iterable<E> other) => _view.followedBy(other);
 
   /// The current elements of this iterable modified by [toElement].
   ///
@@ -805,7 +845,7 @@ class ListNotifier<E> extends ValueNotifier<List<E>> implements List<E> {
   /// var totalPrice = values.fold(0.0, (a, b) => a + b); // 42.5.
   /// ```
   @override
-  Iterable<T> map<T>(T Function(E e) toElement) => value.map(toElement);
+  Iterable<T> map<T>(T Function(E e) toElement) => _view.map(toElement);
 
   /// Creates a new lazy [Iterable] with all elements that satisfy the
   /// predicate [test].
@@ -828,7 +868,7 @@ class ListNotifier<E> extends ValueNotifier<List<E>> implements List<E> {
   /// result = numbers.where((x) => x.isEven); // (2, 6)
   /// ```
   @override
-  Iterable<E> where(bool Function(E element) test) => value.where(test);
+  Iterable<E> where(bool Function(E element) test) => _view.where(test);
 
   /// Creates a new lazy [Iterable] with all elements that have type [T].
   ///
@@ -840,7 +880,7 @@ class ListNotifier<E> extends ValueNotifier<List<E>> implements List<E> {
   /// the returned [Iterable] may yield different results,
   /// if the underlying elements change between iterations.
   @override
-  Iterable<T> whereType<T>() => value.whereType();
+  Iterable<T> whereType<T>() => _view.whereType();
 
   /// Expands each element of this [Iterable] into zero or more elements.
   ///
@@ -872,7 +912,7 @@ class ListNotifier<E> extends ValueNotifier<List<E>> implements List<E> {
   /// ```
   @override
   Iterable<T> expand<T>(Iterable<T> Function(E element) toElements) =>
-      value.expand(toElements);
+      _view.expand(toElements);
 
   /// Whether the collection contains an element equal to [element].
   ///
@@ -1001,7 +1041,7 @@ class ListNotifier<E> extends ValueNotifier<List<E>> implements List<E> {
   /// final joinedNames = planetsByMass.values.join('-'); // Mercury-Venus-Mars
   /// ```
   @override
-  String join([String separator = '']) => value.join();
+  String join([String separator = '']) => value.join(separator);
 
   /// Checks whether any element of this iterable satisfies [test].
   ///
@@ -1077,7 +1117,7 @@ class ListNotifier<E> extends ValueNotifier<List<E>> implements List<E> {
   /// final takeAll = numbers.take(100); // (1, 2, 3, 5, 6, 7)
   /// ```
   @override
-  Iterable<E> take(int count) => value.take(count);
+  Iterable<E> take(int count) => _view.take(count);
 
   /// Creates a lazy iterable of the leading elements satisfying [test].
   ///
@@ -1097,7 +1137,7 @@ class ListNotifier<E> extends ValueNotifier<List<E>> implements List<E> {
   /// result = numbers.takeWhile((x) => x.isOdd); // (1)
   /// ```
   @override
-  Iterable<E> takeWhile(bool Function(E value) test) => value.takeWhile(test);
+  Iterable<E> takeWhile(bool Function(E value) test) => _view.takeWhile(test);
 
   /// Creates an [Iterable] that provides all but the first [count] elements.
   ///
@@ -1121,7 +1161,7 @@ class ListNotifier<E> extends ValueNotifier<List<E>> implements List<E> {
   ///
   /// The [count] must not be negative.
   @override
-  Iterable<E> skip(int count) => value.skip(count);
+  Iterable<E> skip(int count) => _view.skip(count);
 
   /// Creates an `Iterable` that skips leading elements while [test] is satisfied.
   ///
@@ -1143,7 +1183,7 @@ class ListNotifier<E> extends ValueNotifier<List<E>> implements List<E> {
   /// result = numbers.skipWhile((x) => x.isOdd); // (2, 3, 5, 6, 7)
   /// ```
   @override
-  Iterable<E> skipWhile(bool Function(E value) test) => value.skipWhile(test);
+  Iterable<E> skipWhile(bool Function(E value) test) => _view.skipWhile(test);
 
   /// The first element.
   ///
@@ -1276,7 +1316,7 @@ class ListNotifier<E> extends ValueNotifier<List<E>> implements List<E> {
   /// ```
   @override
   ListNotifier<E> toList({bool growable = true}) {
-    return ListNotifier<E>(value.toList(growable: growable));
+    return ListNotifier<E>.of(value, growable: growable);
   }
 
   /// Compares two lists for element-by-element equality.

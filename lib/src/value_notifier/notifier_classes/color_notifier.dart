@@ -1,7 +1,8 @@
-import 'package:flutter/cupertino.dart';
+import 'dart:ui' show Color;
+
 import 'package:flutter/foundation.dart';
 
-/// allows to quickly create a ValueNotifier of type Color.
+/// A listenable color that can re-emit its current value.
 class ColorNotifier extends ValueNotifier<Color> {
   /// Creates a notifier that stores a [Color] value.
   ColorNotifier(super.initial);
@@ -16,8 +17,7 @@ class ColorNotifier extends ValueNotifier<Color> {
   /// Re-emits the current color without replacing it.
   void refresh() => notifyListeners();
 
-  /// similar to value setter but this one force trigger the notifyListeners()
-  /// event if newValue == value.
+  /// Sets [newValue] and notifies listeners even when it equals [value].
   void update(Color newValue) {
     final shouldForceNotify = value == newValue;
     value = newValue;
@@ -27,21 +27,9 @@ class ColorNotifier extends ValueNotifier<Color> {
   }
 }
 
-/// Extension: ColorValueNotifierExtension
-///
-/// Description:
-/// Adds convenience methods to `ValueNotifier<Color>` for managing color state changes
-///
-/// Example:
-/// ```dart
-/// final colorValueNotifier = Colors.blue.notifier;
-/// colorValueNotifier.withOpacity(0.5);
-/// ```
+/// Color channels and pure color transforms for a [ValueListenable].
 extension FHUColorValueNotifierExtension on ValueListenable<Color> {
-  /// The alpha channel of this color in an 8 bit value.
-  ///
-  /// A value of 0 means this color is fully transparent. A value of 255 means
-  /// this color is fully opaque.
+  /// The alpha channel, from 0.0 (transparent) to 1.0 (opaque).
   double get alpha => value.a;
 
   /// **Deprecated:** Use [alpha] instead.
@@ -53,13 +41,13 @@ extension FHUColorValueNotifierExtension on ValueListenable<Color> {
   @Deprecated('Use alpha instead. This will be removed in future versions.')
   double get opacity => value.a;
 
-  /// The red channel of this color in an 8 bit value.
+  /// The red component in the color’s color space. See [Color.r].
   double get red => value.r;
 
-  /// The green channel of this color in an 8 bit value.
+  /// The green component in the color’s color space. See [Color.g].
   double get green => value.g;
 
-  /// The blue channel of this color in an 8 bit value.
+  /// The blue component in the color’s color space. See [Color.b].
   double get blue => value.b;
 
   /// Returns a new color that matches this color with the alpha channel

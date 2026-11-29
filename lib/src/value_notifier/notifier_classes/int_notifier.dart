@@ -299,7 +299,7 @@ extension FHUIntValueNotifierExtension on ValueListenable<int> {
   /// Returns `this.toDouble()`.
   double truncateToDouble() => value.truncateToDouble();
 
-  /// Converts [this] to a string representation in the given [radix].
+  /// Converts [value] to a string representation in the given [radix].
   ///
   /// In the string representation, lower-case letters are used for digits above
   /// '9', with 'a' being 10 and 'z' being 35.

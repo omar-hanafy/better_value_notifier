@@ -1,6 +1,10 @@
 import 'package:better_value_notifier/better_value_notifier.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+import '../../fixtures/equal_value_notifier.dart';
+
+enum _BuilderChange { source, threshold, predicate }
 
 void main() {
   group('ListenablesBuilder contract', () {
@@ -10,8 +14,9 @@ void main() {
       var buildCount = 0;
 
       await tester.pumpWidget(
-        MaterialApp(
-          home: ListenablesBuilder(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: ListenablesBuilder(
             listenables: [first, second],
             builder: (context) {
               buildCount++;
@@ -42,8 +47,9 @@ void main() {
       var buildCount = 0;
 
       await tester.pumpWidget(
-        MaterialApp(
-          home: ListenablesBuilder(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: ListenablesBuilder(
             listenables: [notifier],
             buildWhen: () => false,
             builder: (context) {
@@ -63,6 +69,33 @@ void main() {
       notifier.dispose();
     });
 
+    testWidgets('listens once to each distinct source instance', (
+      tester,
+    ) async {
+      final first = EqualValueNotifier(1);
+      final second = EqualValueNotifier(2);
+      await tester.pumpWidget(
+        ListenablesBuilder(
+          listenables: [first, null, first, second],
+          builder: (_) => Text(
+            '${first.value}:${second.value}',
+            textDirection: TextDirection.ltr,
+          ),
+        ),
+      );
+      expect(first.listenerCount, 1);
+      expect(second.listenerCount, 1);
+      second.value = 3;
+      await tester.pump();
+      expect(find.text('1:3'), findsOneWidget);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      expect(first.listenerCount, 0);
+      expect(second.listenerCount, 0);
+      first.dispose();
+      second.dispose();
+    });
+
     testWidgets('threshold delays but does not drop the latest update', (
       tester,
     ) async {
@@ -70,8 +103,9 @@ void main() {
       var buildCount = 0;
 
       await tester.pumpWidget(
-        MaterialApp(
-          home: ListenablesBuilder(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: ListenablesBuilder(
             listenables: [notifier],
             threshold: const Duration(milliseconds: 100),
             builder: (context) {
@@ -98,6 +132,137 @@ void main() {
       notifier.dispose();
     });
 
+    testWidgets('an idle threshold expires before the next notification', (
+      tester,
+    ) async {
+      final source = ValueNotifier<int>(0);
+      await tester.pumpWidget(
+        ListenablesBuilder(
+          listenables: [source],
+          threshold: const Duration(milliseconds: 100),
+          builder: (_) =>
+              Text('${source.value}', textDirection: TextDirection.ltr),
+        ),
+      );
+      source.value = 1;
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 150));
+      source.value = 2;
+      await tester.pump();
+      expect(find.text('2'), findsOneWidget);
+      source.dispose();
+    });
+
+    testWidgets('sustained changes rebuild at most once per threshold', (
+      tester,
+    ) async {
+      final source = ValueNotifier<int>(0);
+      final builds = <int>[];
+      await tester.pumpWidget(
+        ListenablesBuilder(
+          listenables: [source],
+          threshold: const Duration(milliseconds: 100),
+          builder: (_) {
+            builds.add(source.value);
+            return const SizedBox();
+          },
+        ),
+      );
+      source.value = 1;
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 60));
+      source.value = 2;
+      source.value = 3;
+      await tester.pump(const Duration(milliseconds: 39));
+      expect(builds, [0, 1]);
+      await tester.pump(const Duration(milliseconds: 1));
+      expect(builds, [0, 1, 3]);
+
+      source.value = 4;
+      await tester.pump(const Duration(milliseconds: 70));
+      source.value = 5;
+      await tester.pump();
+      expect(builds, [0, 1, 3]);
+      await tester.pump(const Duration(milliseconds: 30));
+      expect(builds, [0, 1, 3, 5]);
+      source.dispose();
+    });
+
+    for (final change in _BuilderChange.values) {
+      testWidgets('a changed ${change.name} invalidates pending updates', (
+        tester,
+      ) async {
+        final first = ValueNotifier<int>(0);
+        final second = ValueNotifier<int>(0);
+        var source = first;
+        var threshold = const Duration(milliseconds: 100);
+        var predicate = () => true;
+        var builds = 0;
+        Future<void> show() => tester.pumpWidget(
+          ListenablesBuilder(
+            listenables: [source],
+            threshold: threshold,
+            buildWhen: predicate,
+            builder: (_) {
+              builds++;
+              return const SizedBox();
+            },
+          ),
+        );
+        await show();
+        source.value = 1;
+        await tester.pump();
+        source.value = 2;
+        await tester.pump();
+        switch (change) {
+          case _BuilderChange.source:
+            source = second;
+          case _BuilderChange.threshold:
+            threshold = const Duration(milliseconds: 200);
+          case _BuilderChange.predicate:
+            predicate = () => false;
+        }
+        await show();
+        final afterUpdate = builds;
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(builds, afterUpdate);
+        first.dispose();
+        second.dispose();
+      });
+    }
+
+    testWidgets('a parent rebuild preserves the active throttle window', (
+      tester,
+    ) async {
+      final source = EqualValueNotifier(0);
+      Future<void> show() => tester.pumpWidget(
+        ListenablesBuilder(
+          listenables: [source],
+          threshold: const Duration(milliseconds: 100),
+          buildWhen: () => source.value >= 0,
+          builder: (_) =>
+              Text('${source.value}', textDirection: TextDirection.ltr),
+        ),
+      );
+      await show();
+      source.value = 1;
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+      await show();
+      source.value = 2;
+      await tester.pump();
+      expect(find.text('1'), findsOneWidget);
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(find.text('2'), findsOneWidget);
+
+      source.value = 3;
+      await tester.pumpWidget(const SizedBox.shrink());
+      expect(source.listenerCount, 0);
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(tester.takeException(), isNull);
+      source.dispose();
+    });
+
     testWidgets('resubscribes when listenables change', (tester) async {
       final first = ValueNotifier<int>(0);
       final second = ValueNotifier<int>(10);
@@ -105,8 +270,9 @@ void main() {
 
       Future<void> pumpHarness() {
         return tester.pumpWidget(
-          MaterialApp(
-            home: ListenablesBuilder(
+          Directionality(
+            textDirection: TextDirection.ltr,
+            child: ListenablesBuilder(
               listenables: [useSecond ? second : first],
               builder: (context) {
                 final active = useSecond ? second : first;
@@ -142,15 +308,16 @@ void main() {
       final notifier = ValueNotifier<int>(0);
 
       await tester.pumpWidget(
-        MaterialApp(
-          home: ListenablesBuilder(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: ListenablesBuilder(
             listenables: [notifier],
             builder: (context) => Text('${notifier.value}'),
           ),
         ),
       );
 
-      await tester.pumpWidget(const MaterialApp(home: SizedBox.shrink()));
+      await tester.pumpWidget(const SizedBox.shrink());
       notifier.value = 1;
       await tester.pump();
 

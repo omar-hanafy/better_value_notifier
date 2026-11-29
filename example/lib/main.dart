@@ -1,4 +1,6 @@
 import 'package:better_value_notifier/better_value_notifier.dart';
+// Keep the example runnable on the package’s minimum Flutter SDK.
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 
 void main() {

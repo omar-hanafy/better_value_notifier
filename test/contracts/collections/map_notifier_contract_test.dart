@@ -1,3 +1,5 @@
+import 'dart:collection';
+
 import 'package:better_value_notifier/better_value_notifier.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -232,6 +234,119 @@ void main() {
       }
     });
 
+    test('retained map views follow refreshes until the map is replaced', () {
+      final notifier = MapNotifier<String, int>({'a': 1});
+      final keys = notifier.keys;
+      final values = notifier.values;
+      final entries = notifier.entries;
+      notifier['b'] = 2;
+      notifier.remove('a');
+      notifier['c'] = 3;
+      notifier.remove('b');
+      notifier.replace(notifier.value);
+      notifier.replace({'new': 4});
+      expect(notifier.keys, ['new']);
+
+      withProbe(notifier, (probe) {
+        expect(keys, ['c']);
+        expect(values, [3]);
+        expect(Map.fromEntries(entries), {'c': 3});
+        expectNoNotification(probe);
+      });
+    });
+
+    test('retained keys use the current map key equality', () {
+      final key = HashMutableUser('same');
+      final other = HashMutableUser('same');
+      final notifier = MapNotifier<HashMutableUser, int>({key: 1});
+      final keys = notifier.keys;
+      expect(keys.contains(other), isTrue);
+
+      notifier.value = Map<HashMutableUser, int>.identity()..[key] = 2;
+      final identityKeys = notifier.keys;
+      expect(identityKeys.length, 1);
+      expect(identityKeys.contains(key), isTrue);
+      expect(identityKeys.contains(other), isFalse);
+      expect(keys.contains(other), isTrue);
+    });
+
+    test('an equal assignment keeps views attached to the accepted value', () {
+      final notifier = MapNotifier<String, int>({});
+      final accepted = _EqualMap({'a': 1});
+      notifier.value = accepted;
+      final keys = notifier.keys;
+      withProbe(notifier, (probe) {
+        notifier.value = _EqualMap({'b': 2});
+        expect(notifier.value, same(accepted));
+        expectNoNotification(probe);
+        notifier['c'] = 3;
+        notifier['d'] = 4;
+        expect(keys, ['a', 'c', 'd']);
+        expect(probe.count, 2);
+      });
+    });
+
+    test('a wrapped read-only map view can become its own replacement', () {
+      final notifier = MapNotifier({4: 10, 7: 20});
+      final values = notifier.values;
+      final wrapped = UnmodifiableListView(values).asMap();
+      withProbe(notifier, (probe) {
+        notifier.value = wrapped;
+        expect(notifier.value, same(wrapped));
+        expect(notifier.length, 2);
+        expect(notifier[0], 10);
+        notifier.refresh();
+        notifier[2] = 30;
+        expect(notifier.value, {0: 10, 1: 20, 2: 30});
+        expect(values, [10, 20]);
+        expect(probe.count, 3);
+      });
+    });
+
+    test('map views agree before and after super.notifyListeners', () {
+      final notifier = _InspectingMap({'a': 1});
+      final outgoing = notifier.keys;
+      final trace = <String>[];
+      void read(String phase) => trace.add(
+        '$phase ${notifier.value.keys.join()} / ${notifier.keys.join()} / '
+        '${outgoing.join()}',
+      );
+      notifier.beforeDelivery = () => read('before');
+      notifier.addListener(() => read('listener'));
+
+      notifier['b'] = 2;
+      notifier.value = {'c': 3};
+      notifier['d'] = 4;
+
+      expect(trace, [
+        'before ab / ab / ab',
+        'listener ab / ab / ab',
+        'before c / c / ab',
+        'listener c / c / ab',
+        'before cd / cd / ab',
+        'listener cd / cd / ab',
+      ]);
+    });
+
+    test('map casts share one value and can become the assigned value', () {
+      final notifier = MapNotifier({'a': 1});
+      final view = notifier.cast<String, int>();
+      withProbe(notifier, (probe) {
+        notifier.value = view;
+        expect(notifier.value, same(view));
+        view.addEntries([const MapEntry('b', 2), const MapEntry('c', 3)]);
+        expect(notifier.value, {'a': 1, 'b': 2, 'c': 3});
+        expect(probe.count, 1);
+        notifier.refresh();
+        view.clear();
+        expect(notifier.value, {'a': 1, 'b': 2, 'c': 3});
+        expect(probe.count, 2);
+        final wider = notifier.cast<Object, num>();
+        expect(() => wider[7] = 8, throwsA(isA<TypeError>()));
+        expect(() => wider['d'] = 1.5, throwsA(isA<TypeError>()));
+      });
+    });
+
     test('nested collection mutation requires explicit refresh', () {
       final notifier = MapNotifier<String, List<int>>({
         'a': [1, 2],
@@ -272,4 +387,26 @@ void main() {
       );
     });
   });
+}
+
+class _EqualMap<K, V> extends MapView<K, V> {
+  _EqualMap(super.map);
+
+  @override
+  bool operator ==(Object other) => other is _EqualMap<K, V>;
+
+  @override
+  int get hashCode => 0;
+}
+
+class _InspectingMap extends MapNotifier<String, int> {
+  _InspectingMap(super.initial);
+
+  void Function()? beforeDelivery;
+
+  @override
+  void notifyListeners() {
+    beforeDelivery?.call();
+    super.notifyListeners();
+  }
 }

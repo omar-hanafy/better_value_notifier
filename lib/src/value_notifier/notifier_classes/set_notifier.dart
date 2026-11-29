@@ -1,15 +1,21 @@
-import 'package:flutter/foundation.dart' show setEquals;
-import 'package:flutter/material.dart';
+import 'package:better_value_notifier/src/value_notifier/notifier_classes/collection_views.dart';
+import 'package:flutter/foundation.dart' show ValueNotifier, setEquals;
 
 /// A [ValueNotifier] wrapper around a mutable [Set].
 ///
 /// Mutating operations refresh the wrapped set so listeners are notified even
 /// when the mutation happened in place.
 class SetNotifier<E> extends ValueNotifier<Set<E>> implements Set<E> {
-  /// Creates a notifier backed by an initial set.
-  SetNotifier(Set<E> initial) : super(Set<E>.from(initial));
+  /// Creates a notifier with a copy of [initial].
+  SetNotifier(Set<E> initial) : this._raw(Set<E>.from(initial));
 
-  SetNotifier._raw(super.initial);
+  SetNotifier._raw(Set<E> initial, [Set<E> Function(Set<E>)? copyForRefresh])
+    : _collection = CollectionValue(initial, copyForRefresh: copyForRefresh),
+      super(const <Never>{});
+
+  final CollectionValue<Set<E>> _collection;
+
+  Iterable<E> get _view => _collection.select(value, (set) => set);
 
   /// Creates a set notifier containing all [elements].
   factory SetNotifier.from(Iterable<E> elements) =>
@@ -21,13 +27,28 @@ class SetNotifier<E> extends ValueNotifier<Set<E>> implements Set<E> {
 
   /// Creates an unmodifiable set notifier containing all [elements].
   factory SetNotifier.unmodifiable(Iterable<E> elements) =>
-      SetNotifier._raw(Set<E>.unmodifiable(elements));
+      SetNotifier._raw(Set<E>.unmodifiable(elements), Set<E>.unmodifiable);
 
-  /// Casts [source] to a [SetNotifier] with element type [T].
+  /// Creates a live [Set.castFrom] view of [source] with element type [T].
+  ///
+  /// Refreshing preserves the connection to [source] and the [newSet] factory.
+  /// Assigning a different [value] or calling [update] with a new set replaces
+  /// the view.
   static SetNotifier<T> castFrom<S, T>(
     Set<S> source, {
     Set<R> Function<R>()? newSet,
-  }) => SetNotifier<T>._raw(Set.castFrom<S, T>(source, newSet: newSet));
+  }) {
+    Set<T> view() => Set.castFrom<S, T>(source, newSet: newSet);
+    return SetNotifier<T>._raw(view(), (_) => view());
+  }
+
+  @override
+  Set<E> get value => _collection.value;
+
+  @override
+  set value(Set<E> newValue) {
+    if (_collection.assign(newValue)) notifyListeners();
+  }
 
   @override
   void notifyListeners() {
@@ -46,14 +67,11 @@ class SetNotifier<E> extends ValueNotifier<Set<E>> implements Set<E> {
     value = Set<E>.from(newValue);
   }
 
-  /// Clones the current set so listeners are notified after in-place changes.
+  /// Publishes a fresh set value and notifies listeners after in-place changes.
+  ///
+  /// A set created by [castFrom] publishes another view of its source.
   void refresh() {
-    final current = value;
-    final refreshed = {...current};
-    value = refreshed;
-    if (identical(current, refreshed)) {
-      notifyListeners();
-    }
+    _collection.refresh(value, (set) => {...set}, (next) => value = next);
   }
 
   R _mutate<R>(R Function(Set<E> current) action) {
@@ -75,6 +93,9 @@ class SetNotifier<E> extends ValueNotifier<Set<E>> implements Set<E> {
   /// Compares two sets for element-by-element equality.
   bool isEqual(Set<E> other) => setEquals(value, other);
 
+  /// A typed view of the set currently held in [value].
+  ///
+  /// Writes through this view are silent. Call [refresh] to notify listeners.
   @override
   Set<R> cast<R>() => value.cast<R>();
 
@@ -132,20 +153,20 @@ class SetNotifier<E> extends ValueNotifier<Set<E>> implements Set<E> {
   Set<E> toSet() => value.toSet();
 
   @override
-  Iterable<E> followedBy(Iterable<E> other) => value.followedBy(other);
+  Iterable<E> followedBy(Iterable<E> other) => _view.followedBy(other);
 
   @override
-  Iterable<T> map<T>(T Function(E e) toElement) => value.map(toElement);
+  Iterable<T> map<T>(T Function(E e) toElement) => _view.map(toElement);
 
   @override
-  Iterable<E> where(bool Function(E element) test) => value.where(test);
+  Iterable<E> where(bool Function(E element) test) => _view.where(test);
 
   @override
-  Iterable<T> whereType<T>() => value.whereType<T>();
+  Iterable<T> whereType<T>() => _view.whereType<T>();
 
   @override
   Iterable<T> expand<T>(Iterable<T> Function(E element) toElements) =>
-      value.expand(toElements);
+      _view.expand(toElements);
 
   @override
   void forEach(void Function(E element) action) =>
@@ -181,16 +202,16 @@ class SetNotifier<E> extends ValueNotifier<Set<E>> implements Set<E> {
   bool get isNotEmpty => value.isNotEmpty;
 
   @override
-  Iterable<E> take(int count) => value.take(count);
+  Iterable<E> take(int count) => _view.take(count);
 
   @override
-  Iterable<E> takeWhile(bool Function(E element) test) => value.takeWhile(test);
+  Iterable<E> takeWhile(bool Function(E element) test) => _view.takeWhile(test);
 
   @override
-  Iterable<E> skip(int count) => value.skip(count);
+  Iterable<E> skip(int count) => _view.skip(count);
 
   @override
-  Iterable<E> skipWhile(bool Function(E element) test) => value.skipWhile(test);
+  Iterable<E> skipWhile(bool Function(E element) test) => _view.skipWhile(test);
 
   @override
   E get first => value.first;

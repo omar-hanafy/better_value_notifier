@@ -1,4 +1,5 @@
-import 'package:flutter/material.dart';
+import 'package:better_value_notifier/src/value_notifier/sdk_theme_mode.dart';
+import 'package:flutter/foundation.dart';
 
 /// Stores the app's current [ThemeMode] in a listenable object.
 class ThemeModeNotifier extends ValueNotifier<ThemeMode> {

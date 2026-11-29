@@ -21,14 +21,13 @@ Typed `ValueNotifier` wrappers, reactive extensions, and small builder widgets f
 
 ```yaml
 dependencies:
-  better_value_notifier: ^1.0.0
+  better_value_notifier: ^1.1.0
 ```
 
 ## Quick start
 
 ```dart
 import 'package:better_value_notifier/better_value_notifier.dart';
-import 'package:flutter/material.dart';
 
 final enabled = false.notifier;
 final counter = 0.notifier;
@@ -38,6 +37,15 @@ final isEven = counter.map((value) => value.isEven);
 ```
 
 ## Basic usage
+
+The following examples share these imports.
+
+```dart
+import 'package:better_value_notifier/better_value_notifier.dart';
+import 'package:flutter/foundation.dart' show ValueNotifier, debugPrint;
+import 'package:flutter/material.dart' show ThemeMode;
+import 'package:flutter/widgets.dart' show Text;
+```
 
 ### Primitive values
 
@@ -84,6 +92,25 @@ final notifier = stream.toValueNotifier(
     debugPrint('done with $latestValue');
   },
 );
+```
+
+Use `notifier.stream.listen(callback)` for synchronous delivery. The first
+callback runs during `listen`. Later notifications reach unpaused listeners
+before the source update returns.
+
+For `first` or a callback that writes back to the same notifier, use
+`notifier.asyncStream`. Its first subscriber after an idle period receives the
+value captured at subscription. Subscribers who join while the stream is active receive future
+updates in order. Both broadcast streams detach from the source when their
+last listener cancels. Mutable
+values are passed by reference. To record collection contents at the time of
+each notification, copy them in a synchronous callback.
+
+```dart
+final counter = 0.notifier;
+final first = counter.asyncStream.first;
+counter.value = 1;
+final initial = await first; // 0
 ```
 
 ### Widget helpers
@@ -133,6 +160,14 @@ Methods like `forEach`, `fold`, `reduce`, `every`, `any`, `firstWhere`, `lastWhe
 
 Methods like `where`, `map`, `expand`, `takeWhile`, and `skipWhile` do not notify when created.
 
+Read-only views returned by the package, such as `ListNotifier.where`,
+`ListNotifier.reversed`, and `MapNotifier.keys`, observe writes and refreshes
+of the collection that created them. Assigning a new collection to `.value`
+leaves those views attached to the outgoing collection. Dart's `indexed` and
+`nonNulls` extensions iterate the notifier itself and see the replacement.
+Use `toList()` for a snapshot. A mutable view from `cast()` writes through to
+the backing collection held when it was created.
+
 ### 6. Immutable-style wrappers keep read methods pure
 
 Wrappers like `StringNotifier`, `UriNotifier`, `DateTimeNotifier`, `DurationNotifier`, and `ColorNotifier` do not notify for read or transform helpers that return new values.
@@ -150,6 +185,7 @@ Wrappers like `StringNotifier`, `UriNotifier`, `DateTimeNotifier`, `DurationNoti
 
 ## Notes
 
+- `ThemeModeNotifier` works with `ThemeMode` from the Flutter SDK’s `package:flutter/material.dart`.
 - Collection notifiers own their internal collection state instead of aliasing the source collection passed into the constructor.
 - `refresh()` always notifies, even if the outer value is unchanged.
 - `update(...)` force-notifies when the incoming value is effectively unchanged.

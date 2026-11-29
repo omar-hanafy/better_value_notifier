@@ -1,6 +1,7 @@
 import 'dart:collection';
 
 import 'package:better_value_notifier/better_value_notifier.dart';
+import 'package:flutter/foundation.dart' show mapEquals;
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../fixtures/mutable_models.dart';
@@ -328,6 +329,102 @@ void main() {
       ]);
     });
 
+    test('a normalizing setter notifies once for both write and refresh', () {
+      final notifier = _AccessorMap(normalize: true);
+      notifier.value = {1: 1};
+      final trace = <List<int>>[];
+      notifier.addListener(() => trace.add(notifier.value.values.toList()));
+
+      notifier.value = {1: 1};
+      notifier[2] = 2;
+      notifier.refresh();
+
+      expect(trace, [
+        [1, 2],
+        [1, 2],
+      ]);
+    });
+
+    test('a forwarded existing backing can decline a refresh', () {
+      final notifier = _GuardedMap({1: 1});
+      final before = notifier.value;
+      withProbe(notifier, (probe) {
+        notifier.refresh();
+        expect(notifier.value, same(before));
+        expectNoNotification(probe);
+
+        notifier.accept = true;
+        notifier.refresh();
+        expect(notifier.value, isNot(same(before)));
+        expectSingleNotification(probe);
+        notifier[2] = 2;
+        expect(notifier.keys, [1, 2]);
+        expect(probe.count, 2);
+      });
+    });
+
+    for (final (name, project, normalize) in [
+      ('ordinary', false, false),
+      ('wrapping getter', true, false),
+      ('normalizing setter', false, true),
+      ('both accessors', true, true),
+    ]) {
+      test(
+        '$name preserves retained projections across the operation sequence',
+        () {
+          final notifier = _AccessorMap(project: project, normalize: normalize);
+          notifier.value = {10: 1};
+          expect(notifier.getterReads, 0);
+          final keys = notifier.keys;
+          final unreadValues = notifier.values;
+          final listenerReads = <List<int>>[];
+          notifier.addListener(() {
+            listenerReads.add(notifier.keys.toList());
+            if (listenerReads.length == 1) {
+              notifier.value = notifier.stored;
+              notifier[30] = 3;
+            }
+          });
+
+          notifier[20] = 2;
+          notifier.refresh();
+          expect(keys, [10, 20, 30]);
+          expect(listenerReads, [
+            [10, 20],
+            [10, 20, 30],
+            [10, 20, 30],
+          ]);
+
+          notifier.holdNotifications = true;
+          notifier[40] = 4;
+          notifier[50] = 5;
+          final replacement = UnmodifiableListView(unreadValues).asMap();
+          notifier.value = replacement;
+          notifier.refresh();
+          notifier[9] = 6;
+          notifier.deliver();
+
+          expect(listenerReads.last, [0, 1, 2, 3, 4, 9]);
+          expect(listenerReads, hasLength(4));
+          final readsAtDeparture = notifier.getterReads;
+          expect(keys, [10, 20, 30, 40, 50]);
+          expect(unreadValues, [1, 2, 3, 4, 5]);
+          expect(notifier.getterReads, readsAtDeparture);
+        },
+      );
+    }
+
+    test('retained keys keep the outgoing filtered getter projection', () {
+      final notifier = _FilteredMapNotifier({1: 1, -1: 99});
+      final keys = notifier.keys;
+      expect(keys, [1]);
+      notifier[2] = 2;
+      notifier[3] = 3;
+      notifier.value = {4: 4, -2: 99};
+      expect(notifier.keys, [4]);
+      expect(keys, [1, 2, 3]);
+    });
+
     test('map casts share one value and can become the assigned value', () {
       final notifier = MapNotifier({'a': 1});
       final view = notifier.cast<String, int>();
@@ -408,5 +505,86 @@ class _InspectingMap extends MapNotifier<String, int> {
   void notifyListeners() {
     beforeDelivery?.call();
     super.notifyListeners();
+  }
+}
+
+class _AccessorMap extends MapNotifier<int, int> {
+  _AccessorMap({this.project = false, this.normalize = false}) : super({});
+
+  final bool project;
+  final bool normalize;
+  int getterReads = 0;
+  bool holdNotifications = false;
+
+  Map<int, int> get stored => super.value;
+
+  @override
+  Map<int, int> get value {
+    getterReads++;
+    return project ? MapView(super.value) : super.value;
+  }
+
+  @override
+  set value(Map<int, int> next) {
+    super.value = normalize ? _ContentsEqualMap(next) : next;
+  }
+
+  @override
+  void notifyListeners() {
+    if (!holdNotifications) super.notifyListeners();
+  }
+
+  void deliver() => super.notifyListeners();
+}
+
+class _ContentsEqualMap extends MapView<int, int> {
+  _ContentsEqualMap(super.map);
+
+  @override
+  bool operator ==(Object other) =>
+      other is Map<int, int> && mapEquals(this, other);
+
+  @override
+  int get hashCode => 0;
+}
+
+class _FilteredMapNotifier extends MapNotifier<int, int> {
+  _FilteredMapNotifier(super.initial);
+
+  @override
+  Map<int, int> get value => _PositiveKeys(super.value);
+}
+
+class _PositiveKeys extends MapBase<int, int> {
+  _PositiveKeys(this._map);
+
+  final Map<int, int> _map;
+
+  @override
+  Iterable<int> get keys => _map.keys.where((key) => key > 0);
+
+  @override
+  int? operator [](Object? key) => key is int && key > 0 ? _map[key] : null;
+
+  @override
+  void operator []=(int key, int value) => _map[key] = value;
+
+  @override
+  int? remove(Object? key) => _map.remove(key);
+
+  @override
+  void clear() => _map.clear();
+}
+
+class _GuardedMap extends MapNotifier<int, int> {
+  _GuardedMap(super.initial);
+
+  bool accept = false;
+
+  @override
+  set value(Map<int, int> next) {
+    final existing = super.value;
+    super.value = existing;
+    if (accept) super.value = _ContentsEqualMap(next);
   }
 }

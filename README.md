@@ -94,9 +94,10 @@ final notifier = stream.toValueNotifier(
 );
 ```
 
-Use `notifier.stream.listen(callback)` for synchronous delivery. The first
-callback runs during `listen`. Later notifications reach unpaused listeners
-before the source update returns.
+Use `notifier.stream.listen(callback)` for synchronous delivery. When the first
+listener subscribes, its callback receives the current value during `listen`.
+Pausing a subscription buffers its events.
+Once resumed, it drains the backlog before returning to synchronous delivery.
 
 For `first` or a callback that writes back to the same notifier, use
 `notifier.asyncStream`. Its first subscriber after an idle period receives the

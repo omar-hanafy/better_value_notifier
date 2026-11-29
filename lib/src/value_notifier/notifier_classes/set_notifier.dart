@@ -15,7 +15,7 @@ class SetNotifier<E> extends ValueNotifier<Set<E>> implements Set<E> {
 
   final CollectionValue<Set<E>> _collection;
 
-  Iterable<E> get _view => _collection.select(value, (set) => set);
+  Iterable<E> get _view => _collection.select(() => value, (set) => set);
 
   /// Creates a set notifier containing all [elements].
   factory SetNotifier.from(Iterable<E> elements) =>

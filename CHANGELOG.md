@@ -2,7 +2,7 @@
 
 ### Added
 
-- `ValueListenable.asyncStream` delivers the value captured on subscription and subsequent notifications asynchronously. It supports `await notifier.asyncStream.first` and callbacks that update the same notifier. The existing `stream` getter keeps synchronous delivery.
+- `ValueListenable.asyncStream` delivers the current value asynchronously to the first subscriber after an idle period. Active subscribers receive later notifications in order. It supports `await notifier.asyncStream.first` and callbacks that update the same notifier. The existing `stream` getter keeps synchronous delivery.
 
 ### Fixed
 

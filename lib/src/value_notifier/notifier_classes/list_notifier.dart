@@ -31,7 +31,7 @@ class ListNotifier<E> extends ValueNotifier<List<E>> implements List<E> {
   final CollectionValue<List<E>> _collection;
 
   List<E> get _view =>
-      UnmodifiableListView(_collection.select(value, (list) => list));
+      UnmodifiableListView(_collection.select(() => value, (list) => list));
 
   /// Generates a ValueNotifierList with values.
   factory ListNotifier.generate(

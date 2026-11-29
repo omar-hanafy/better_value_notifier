@@ -12,23 +12,36 @@ final class CollectionValue<C extends Object> {
   /// The collection currently exposed by the notifier.
   C get value => _source.value;
 
-  /// Selects an iterable from the backing collection visible to the caller.
-  Iterable<E> select<E>(C collection, Iterable<E> Function(C) select) {
-    // A subclass may override its getter to expose a different collection.
-    final source = identical(collection, value) ? _source : _Source(collection);
-    return _ViewIterable(() => select(source.value));
+  /// Selects an iterable from the collection exposed by [readValue].
+  Iterable<E> select<E>(
+    C Function() readValue,
+    Iterable<E> Function(C) select,
+  ) {
+    final exposed = readValue();
+    final source = _source;
+    if (!identical(exposed, source.value)) source.readProjection ??= readValue;
+    return source.select(select);
   }
 
   /// Commits [next] and returns whether the notifier should deliver a change.
   bool assign(C next) {
     final source = _source;
-    if (identical(next, source.refreshTarget)) {
+    // A subclass setter can normalize the proposed snapshot before forwarding
+    // it. Consume the refresh before its notification can reenter the setter.
+    final proposed = source.refreshTarget;
+    if (proposed != null) {
+      // Forwarding the existing backing can decline the proposed snapshot.
+      // Keep the request pending if the setter later forwards another value.
+      if (identical(next, source.value) && !identical(next, proposed)) {
+        return false;
+      }
       source.refreshTarget = null;
       source.value = next;
       return true;
     }
     if (source.value == next) return false;
     // Replacements may themselves be views of the outgoing collection.
+    _source.detach();
     _source = _Source(next);
     return true;
   }
@@ -53,6 +66,19 @@ final class _Source<C extends Object> {
   C value;
   final C Function(C)? copyForRefresh;
   C? refreshTarget;
+  C Function()? readProjection;
+
+  Iterable<E> select<E>(Iterable<E> Function(C) select) =>
+      _ViewIterable(() => select(readProjection?.call() ?? value));
+
+  void detach() {
+    final read = readProjection;
+    if (read == null) return;
+    // Capture the final outgoing projection even when its views have not been
+    // iterated since the last write. Only active views can call back to the owner.
+    value = read();
+    readProjection = null;
+  }
 }
 
 final class _ViewIterable<E> extends Iterable<E> {

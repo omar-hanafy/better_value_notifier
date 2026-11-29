@@ -130,7 +130,7 @@ class MapNotifier<K, V> extends ValueNotifier<Map<K, V>> implements Map<K, V> {
   /// The entries of the current map.
   @override
   Iterable<MapEntry<K, V>> get entries =>
-      _collection.select(value, (map) => map.entries);
+      _collection.select(() => value, (map) => map.entries);
 
   /// Returns a new map where all entries of this map are transformed by
   /// the given [convert] function.
@@ -308,7 +308,7 @@ class MapNotifier<K, V> extends ValueNotifier<Map<K, V>> implements Map<K, V> {
   ///
   /// Modifying the map while iterating the keys may break the iteration.
   @override
-  Iterable<K> get keys => _collection.select(value, (map) => map.keys);
+  Iterable<K> get keys => _collection.select(() => value, (map) => map.keys);
 
   /// The values of the current map.
   ///
@@ -322,7 +322,8 @@ class MapNotifier<K, V> extends ValueNotifier<Map<K, V>> implements Map<K, V> {
   ///
   /// Modifying the map while iterating the values may break the iteration.
   @override
-  Iterable<V> get values => _collection.select(value, (map) => map.values);
+  Iterable<V> get values =>
+      _collection.select(() => value, (map) => map.values);
 
   /// The number of key/value pairs in the map.
   @override

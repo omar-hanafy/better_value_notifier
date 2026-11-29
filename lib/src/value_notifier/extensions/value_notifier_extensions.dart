@@ -160,8 +160,10 @@ extension FHUValueListenableExtensions<T> on ValueListenable<T> {
 
   /// A broadcast stream for direct, synchronous callbacks.
   ///
-  /// The first callback runs during `listen`, before it returns the subscription.
-  /// Later notifications reach active, unpaused listeners during the source update.
+  /// The first listener receives [value] inside `listen`, before the subscription
+  /// is returned. Listeners that join later receive future updates.
+  /// Unpaused subscriptions receive updates synchronously once any buffered
+  /// events from a pause have drained.
   /// Use [asyncStream] for [Stream.first] or to update this source from a callback.
   Stream<T> get stream => _broadcastStream(sync: true);
 

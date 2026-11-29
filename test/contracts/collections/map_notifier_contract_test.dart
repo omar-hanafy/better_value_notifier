@@ -425,6 +425,92 @@ void main() {
       expect(keys, [1, 2, 3]);
     });
 
+    for (final clearBefore in [true, false]) {
+      final order = clearBefore ? 'before' : 'after';
+      test(
+        'memoized getter cleared $order super keeps each replacement visible',
+        () {
+          final notifier = _MemoizedMap(clearBefore: clearBefore);
+          final outgoing = notifier.keys;
+          final listenerKeys = <List<int>>[];
+          notifier.addListener(
+            () => listenerKeys.add(notifier.value.keys.toList()),
+          );
+          final before = notifier.getterReads;
+
+          notifier.value = {2: 2};
+
+          final readsAtReturn = notifier.getterReads - before;
+          expect(outgoing, [1]);
+          expect(notifier.value.keys, [2]);
+          expect(notifier.keys, [2]);
+          expect(
+            listenerKeys,
+            clearBefore
+                ? [
+                    [2],
+                  ]
+                : [
+                    [1],
+                  ],
+          );
+          expect(readsAtReturn, 1);
+        },
+      );
+
+      test(
+        'unread projection survives writes with cache cleared $order super',
+        () {
+          final notifier = _MemoizedMap(clearBefore: clearBefore);
+          final outgoing = notifier.keys;
+          notifier[2] = 2;
+          notifier[3] = 3;
+          final before = notifier.getterReads;
+
+          notifier.value = {8: 8};
+
+          expect(notifier.getterReads, before);
+          expect(outgoing, [1, 2, 3]);
+          expect(notifier.keys, [8]);
+        },
+      );
+    }
+
+    test(
+      'copying a replacement built from outgoing views keeps the new cache',
+      () {
+        final notifier = _MemoizedMap(clearBefore: true);
+        final outgoing = notifier.values;
+        final replacement = UnmodifiableListView(outgoing).asMap();
+        notifier.normalizeNext = Map<int, int>.of;
+
+        notifier.value = replacement;
+
+        expect(notifier.value.keys, [0]);
+        expect(outgoing, [1]);
+      },
+    );
+
+    test(
+      'nested replacement retains the projection of the accepted refresh',
+      () {
+        final notifier = _MemoizedMap(clearBefore: true);
+        final outgoing = notifier.keys;
+        var notifications = 0;
+        notifier.addListener(() {
+          notifications++;
+          if (notifications == 1) notifier.value = {9: 9};
+        });
+
+        notifier.normalizeNext = (map) => {...map, 3: 3};
+        notifier[2] = 2;
+
+        expect(notifications, 2);
+        expect(outgoing, [1, 2, 3]);
+        expect(notifier.keys, [9]);
+      },
+    );
+
     test('map casts share one value and can become the assigned value', () {
       final notifier = MapNotifier({'a': 1});
       final view = notifier.cast<String, int>();
@@ -586,5 +672,29 @@ class _GuardedMap extends MapNotifier<int, int> {
     final existing = super.value;
     super.value = existing;
     if (accept) super.value = _ContentsEqualMap(next);
+  }
+}
+
+class _MemoizedMap extends MapNotifier<int, int> {
+  _MemoizedMap({required this.clearBefore}) : super({1: 1});
+
+  final bool clearBefore;
+  Map<int, int>? _cached;
+  Map<int, int> Function(Map<int, int>)? normalizeNext;
+  int getterReads = 0;
+
+  @override
+  Map<int, int> get value {
+    getterReads++;
+    return _cached ??= MapView(super.value);
+  }
+
+  @override
+  set value(Map<int, int> next) {
+    final normalize = normalizeNext;
+    normalizeNext = null;
+    if (clearBefore) _cached = null;
+    super.value = normalize?.call(next) ?? next;
+    if (!clearBefore) _cached = null;
   }
 }

@@ -19,7 +19,7 @@ final class CollectionValue<C extends Object> {
   ) {
     final exposed = readValue();
     final source = _source;
-    if (!identical(exposed, source.value)) source.readProjection ??= readValue;
+    source.observe(exposed, readValue);
     return source.select(select);
   }
 
@@ -37,6 +37,8 @@ final class CollectionValue<C extends Object> {
       }
       source.refreshTarget = null;
       source.value = next;
+      // A listener may immediately replace this generation.
+      source.captureProjection();
       return true;
     }
     if (source.value == next) return false;
@@ -54,6 +56,10 @@ final class CollectionValue<C extends Object> {
     source.refreshTarget = next;
     try {
       publish(next);
+      if (identical(_source, source) && source.refreshTarget == null) {
+        // A subclass can invalidate its getter cache after its setter forwards.
+        source.captureProjection();
+      }
     } finally {
       source.refreshTarget = previousTarget;
     }
@@ -66,18 +72,34 @@ final class _Source<C extends Object> {
   C value;
   final C Function(C)? copyForRefresh;
   C? refreshTarget;
-  C Function()? readProjection;
+  C Function()? _readProjection;
+  C? _projection;
+
+  void observe(C exposed, C Function() read) {
+    if (_readProjection == null && identical(exposed, value)) return;
+    _readProjection = read;
+    _projection = exposed;
+  }
+
+  void captureProjection() {
+    final read = _readProjection;
+    if (read == null) return;
+    final backing = value;
+    final exposed = read();
+    if (identical(backing, value) && identical(read, _readProjection)) {
+      _projection = exposed;
+    }
+  }
 
   Iterable<E> select<E>(Iterable<E> Function(C) select) =>
-      _ViewIterable(() => select(readProjection?.call() ?? value));
+      _ViewIterable(() => select(_projection ?? value));
 
   void detach() {
-    final read = readProjection;
-    if (read == null) return;
-    // Capture the final outgoing projection even when its views have not been
-    // iterated since the last write. Only active views can call back to the owner.
-    value = read();
-    readProjection = null;
+    // Iterating the outgoing views can itself be part of computing a replacement.
+    // They keep the last exposed collection without calling back into its owner.
+    value = _projection ?? value;
+    _projection = null;
+    _readProjection = null;
   }
 }
 
